@@ -24,6 +24,8 @@ from constants import LIVE_MODEL_NAME, OFFLINE_MODEL_NAME
 
 from constants import SERVER_TIMING_TOLERANCE, PACKET_SPACING, CLIENT_TIMING_TOLERANCE_MS
 
+ALLOWED_LANGUAGES = {"fi", "en"}
+
 BASE_DIR = Path(os.getcwd())
 SESSIONS_DIR = BASE_DIR / "sessions"
 
@@ -43,6 +45,7 @@ class Session():
         self.expected_seq = 0
         self.sample_rate = None
         self.started = datetime.now(timezone.utc).strftime("%Y-%m-%d_%H-%M-%S")
+        self.language = None
 
         self.dir = SESSIONS_DIR / f"{self.started}_{session_id}"
         self.dir.mkdir(parents=True)
@@ -86,19 +89,26 @@ class Session():
                     data = json.loads(msg["text"])
 
                     if data["type"] == "start" and self.state == Session_State.Waiting:
-                        self.state = Session_State.Recording
                         self.start_info = data
                         
                         self.sample_rate = data["sampleRate"]
 
+                        lang = data.get("language")
+                        if lang not in ALLOWED_LANGUAGES:
+                            if lang is not None:
+                                self.log.warning(f"Unsupported language {lang!r}, using auto-detect.")
+                            lang = None
+                        self.language = lang
+
                         self.live_task = asyncio.create_task(
-                            transcription_task(self.queue, self.transcriber, self.dir / "transcript_live.jsonl", self.ws)
+                            transcription_task(self.queue, self.transcriber, self.dir / "transcript_live.jsonl", self.ws, language=self.language)
                         )
                         self.segmenter = Segmenter(self.sample_rate, on_segment=lambda s, audio: self.queue.put_nowait((s, audio)))
                         self.recorder = AudioRecorder(session_dir=self.dir, session_id=self.id, sample_rate=self.sample_rate)
 
                         sl().info(f"Start received for session {self.id}")
                         self.log.info(f"START. Original request: {msg}")
+                        self.state = Session_State.Recording
                         self.log.info("== Recording started ==")
                     elif data["type"] == "stop" and self.state == Session_State.Recording:
                         sl().info(f"Stop received for session {self.id}")
@@ -170,7 +180,8 @@ class Session():
         try:
             self.log.info("== Final transcription started ==")
             await complete_transcription(audio_file_path=self.dir / "audio.raw", transcriber=offline_transcriber, 
-                                         transcript_path=self.dir / "transcript_final.jsonl", sample_rate=self.sample_rate)
+                                         transcript_path=self.dir / "transcript_final.jsonl", sample_rate=self.sample_rate,
+                                         language=self.language)
             self.log.info("== Final transcription ended ==")
             
             self.state = Session_State.Finished

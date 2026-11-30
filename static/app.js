@@ -2,6 +2,7 @@ const start_btn = document.getElementById("start");
 const stop_btn = document.getElementById("stop");
 const status_field = document.getElementById("status");
 const transcript_field = document.getElementById("transcript");
+const language = document.getElementById("language")
 
 // uint32 sequence num + float64 timestamp from phone
 const HEADER_BYTES = 12;
@@ -49,6 +50,7 @@ start_btn.onclick = async () =>
         ws.send(JSON.stringify(
             {
                 type: "start",
+                language: language.value,
                 sampleRate: ctx.sampleRate,
                 trackSettings: track.getSettings(),
                 userAgent: navigator.userAgent,

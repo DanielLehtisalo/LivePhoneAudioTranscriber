@@ -22,5 +22,5 @@ Pressing stop ends the session and the server will close the connection. You wil
 You may wish to verify this session later on, more on verifying in [example sessions](example-sessions/about.md).
 
 ## Considerations & possible future improvements
-- Anyone on the local network is able to start a session, this should be relatively simple to fix.
+- Anyone on the local network is able to start a session.
 - Support for reconnecting to a session.

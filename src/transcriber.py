@@ -162,7 +162,7 @@ class Transcriber:
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
 
-async def transcription_task(queue, transcriber, transcript_path, ws):
+async def transcription_task(queue, transcriber, transcript_path, ws, language=None):
     client_connected = True
 
     async def send_to_client(payload):
@@ -189,7 +189,7 @@ async def transcription_task(queue, transcriber, transcript_path, ws):
             offset = start_sample / 16000
 
             try:
-                result = await transcriber.run(audio, language=None)
+                result = await transcriber.run(audio, language=language)
             except Exception as e:
                 sl().warning(f"Transcription failed. {e}")
                 out.write(json.dumps({"failed": True, "start_sample": start_sample,
@@ -225,7 +225,7 @@ def _sha256_file(path):
     return h.hexdigest()
 
 from datetime import datetime, timezone
-async def complete_transcription(audio_file_path, transcriber: Transcriber, transcript_path: str, sample_rate):
+async def complete_transcription(audio_file_path, transcriber: Transcriber, transcript_path: str, sample_rate, language=None):
     """Completely transcribes a file"""
     source_sha256 = await asyncio.to_thread(_sha256_file, audio_file_path)
     started = datetime.now(timezone.utc).isoformat()
@@ -234,9 +234,9 @@ async def complete_transcription(audio_file_path, transcriber: Transcriber, tran
         result = await transcriber.run_file(
             audio_file_path,
             sample_rate,
-            language=None,
+            language=language,
             vad_filter=True,
-            multilingual=True,
+            multilingual=language is None,
         )
     except Exception as e:
         sl().error(f"Final transcription failed: {e!r}")
