@@ -8,6 +8,8 @@ import time
 
 import wave
 
+from constants import PACKET_SPACING, CLIENT_TIMING_TOLERANCE_MS
+
 CHUNK_META = struct.Struct("<IddI")
 """seq, client_ms, server_ms, length"""
 CHAIN_PREFIX = b"LPAT-v1:"
@@ -72,13 +74,20 @@ class AudioRecorder:
                    chain=self.chain.hex())
         self.pending = 0
 
-    def close(self, min_clock_diff):
+    def close(self, min_clock_diff, client_min_diff, client_max_diff, client_ms_mean):
         if self.audio.closed:
             return
+
+        high_diff = max(abs(client_min_diff - PACKET_SPACING*1000), abs(client_min_diff - PACKET_SPACING*1000))
+        if high_diff > CLIENT_TIMING_TOLERANCE_MS:
+            self.event("timing-error", expected_timing=PACKET_SPACING*1000, recommendation="Check recording_ended event.")
 
         self.checkpoint()
         self.event("recording_ended", chunks=self.chunk_count, bytes=self.byte_count,
                    min_clock_diff_ms=min_clock_diff,
+                   client_ms_mean=client_ms_mean,
+                   client_ms_min_diff=client_min_diff,
+                   client_ms_max_diff=client_max_diff,
                    sha256=self.file_hash.hexdigest(), chain_final=self.chain.hex())
         for f in(self.audio, self.index, self.audio_log):
             f.close()

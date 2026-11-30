@@ -22,7 +22,7 @@ from signing import sign_session, PUBLIC_KEY_PATH
 from verify import verify_session
 from constants import LIVE_MODEL_NAME, OFFLINE_MODEL_NAME
 
-from constants import TIMING_TOLERANCE, PACKET_SPACING
+from constants import SERVER_TIMING_TOLERANCE, PACKET_SPACING, CLIENT_TIMING_TOLERANCE_MS
 
 BASE_DIR = Path(os.getcwd())
 SESSIONS_DIR = BASE_DIR / "sessions"
@@ -53,8 +53,13 @@ class Session():
         self.segmenter = None
         self.recorder = None
 
-        self.last_arrival = None
         self.last_clientms = None
+        self.clientms_count = 0
+        self.client_min_diff = None
+        self.client_max_diff = None
+        self.client_ms_mean = 0
+
+        self.last_arrival = None
         self.min_clock_diff = None
 
         self.start_info = None
@@ -71,7 +76,6 @@ class Session():
                 msg = await self.ws.receive()
                 arrival_ms = time.time() * 1000
                 monotic_time = time.monotonic()
-                self.log.info(f"Received request from {self.ws.client.host}")
 
                 if msg["type"] == "websocket.disconnect":
                     self.log.info("Websocket disconnected.")
@@ -114,8 +118,6 @@ class Session():
                     else:
                         self.min_clock_diff = arrival_ms - clientms
 
-                    self.log.debug(f"Data rx, Audio SHA256: {hashlib.sha256(audio).hexdigest()}")
-
                     if seq != self.expected_seq:
                         self.log.warning(f"Gap detected, expected packet {self.expected_seq} got {seq}")
                         self.recorder.event("gap", expected_seq=self.expected_seq, got_seq=seq, at_byte=self.recorder.byte_count)
@@ -123,16 +125,24 @@ class Session():
 
                     if self.last_arrival is not None:
                         diff = monotic_time - self.last_arrival
-                        if abs(diff - PACKET_SPACING) > TIMING_TOLERANCE:
+                        if abs(diff - PACKET_SPACING) > SERVER_TIMING_TOLERANCE:
                             self.log.warning(f"Packet timing is outside of tolerances. Got {diff}s, expected {PACKET_SPACING}s. Seq: {seq}")
-                            self.recorder.event("gap", expected_timing=PACKET_SPACING, recorded_timing=diff, at_seq=seq)
+                            self.recorder.event("timing-error", expected_timing=PACKET_SPACING, recorded_timing=diff, at_seq=seq)
                     self.last_arrival = monotic_time
 
                     if self.last_clientms is not None:
-                        diff = self.last_clientms - clientms
-                        if diff != (PACKET_SPACING * 1000):
-                            self.log.warning(f"Client packet timing isn't what was expected. Got {diff} ms, expected {PACKET_SPACING * 1000} ms. Seq: {seq}")
-                            self.recorder.event("gap", expected_client_timing=PACKET_SPACING * 1000, recorded_timing=diff, at_seq=seq)
+                        self.clientms_count += 1
+                        client_diff = clientms - self.last_clientms
+                        delta = client_diff - self.client_ms_mean
+                        self.client_ms_mean += delta / self.clientms_count
+                        if self.client_min_diff is None:
+                            self.client_min_diff = client_diff
+                        if self.client_max_diff is None:
+                            self.client_max_diff = client_diff
+                        self.client_max_diff = max(self.client_max_diff, client_diff)
+                        self.client_min_diff = min(self.client_min_diff, client_diff)
+                            
+                    self.last_clientms = clientms
 
                     if self.recorder:
                         self.recorder.write_chunk(seq=seq, audio=audio, client_ms=clientms, server_ms=arrival_ms)
@@ -151,7 +161,7 @@ class Session():
         await self.queue.put(None)
         await self.live_task
 
-        self.recorder.close(self.min_clock_diff)
+        self.recorder.close(self.min_clock_diff, self.client_min_diff, self.client_max_diff, self.client_ms_mean)
         self.state = Session_State.Transcribing
         self.log.info("== Recording ended ==")
 
@@ -187,6 +197,11 @@ class Session():
                 "chunks": self.recorder.chunk_count,
                 "bytes": self.recorder.byte_count,
                 "chain_final": self.recorder.chain.hex(),
+            },
+            "network": {
+                "client_ms_mean": self.client_ms_mean,
+                "client_ms_min_diff": self.client_min_diff,
+                "client_ms_max_diff": self.client_max_diff,
             },
             "models": {
                 "live": LIVE_MODEL_NAME,

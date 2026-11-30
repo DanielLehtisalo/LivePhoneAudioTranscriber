@@ -10,7 +10,7 @@ from signing import (EXCLUDED, MANIFEST, PUBLIC_KEY_PATH, SIGNATURE,
                      key_id, session_files, sha256_file)
 from verification import verify_chain
 
-EXIT_CODES = {"intact": 0, "interrupted": 1, "modified": 2, "error": 3}
+EXIT_CODES = {"intact": 0, "interrupted": 1, "missing": 2, "modified": 2, "error": 3}
 
 def _check(name, status, message):
     return {"check": name, "status": status, "message": message}
@@ -19,7 +19,7 @@ def verify_signature(session_dir: Path, public_key_path: Path):
     manifest_path = session_dir / MANIFEST
     sig_path = session_dir / SIGNATURE
     if not manifest_path.exists():
-        return None, _check("signature", "interrupted", "session not signed, manifest.json missing")
+        return None, _check("signature", "missing", "session not signed, manifest.json missing")
     if not sig_path.exists():
         return None, _check("signature", "modified", "session signature missing, but manifest.json exists")
 
@@ -87,7 +87,7 @@ def main(argv=None):
         for r in results:
             print(f"{r['session']}: {r['status'].upper()}")
             for c in r["checks"]:
-                print(f"    {c['check']} {c['status']} {c['message']}")
+                print(f"    {c['check']:<11} | {c['status']:<12} | {c['message']}")
 
     sys.exit(max(EXIT_CODES[r["status"]] for r in results))
 

@@ -54,6 +54,14 @@ def _on_offline_warmup_done(task: asyncio.Task):
     else:
         sl().info("Offline transcriber ready.")
 
+def _on_finalize_done(task: asyncio.Task):
+    if task.cancelled():
+        sl().warning("Finalization task cancelled.")
+    elif (exc := task.exception()) is not None:
+        sl().error(f"Finalization task failed: {exc!r}")
+    _finalize_tasks.discard(task)
+
+
 @asynccontextmanager
 async def lifespan(app):
     app.state.private_key = load_private_key()
@@ -101,7 +109,7 @@ async def audio_ws(ws: WebSocket):
         if new_session.state == Session_State.Transcribing:
             task = asyncio.create_task(new_session.finalize(offline_transcriber, app.state.private_key))
             _finalize_tasks.add(task)
-            task.add_done_callback(_finalize_tasks.discard)
+            task.add_done_callback(_on_finalize_done)
 
 
 def main():
