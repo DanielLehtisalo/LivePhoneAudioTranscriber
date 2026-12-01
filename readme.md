@@ -24,7 +24,7 @@ So LPAT keeps everything local and makes sure a session can be verified afterwar
 ![verification commands image](assets/verify-commands.png)
 
 1. run ```python setup.py```
-2. run ```python lpat.py verify example-sessions/$example$ --public-key example-sessions/public_key.pem```<br>(Replace \$example$ with a name from the table below)
+2. run ```python lpat.py verify example-sessions/$example$ --public-key example-sessions/public_key.pem```<br>(Replace `$example$` with a name from the table below)
 
 ||Example name|Changes?|Expected output|
 |-|-|-|-|
